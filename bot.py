@@ -8,7 +8,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
 
 import config
-from handlers import booking, cancel, master
+from handlers import booking, cancel, master, alina
 from handlers.reminders import setup_scheduler
 
 logging.basicConfig(
@@ -22,10 +22,11 @@ async def main() -> None:
     bot = Bot(token=config.TELEGRAM_BOT_TOKEN)
     dp = Dispatcher(storage=MemoryStorage())
 
-    # Register routers
+    # Register routers — alina must be last (catches default_state free text)
     dp.include_router(booking.router)
     dp.include_router(cancel.router)
     dp.include_router(master.router)
+    dp.include_router(alina.router)
 
     # Start reminder scheduler
     scheduler = setup_scheduler(bot)

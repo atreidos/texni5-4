@@ -35,6 +35,9 @@ playwright-report/
 test-results/
 screenshots/
 
+# Bot QA log (contains raw client messages)
+QA-LASH.md
+
 # OS
 .DS_Store
 Thumbs.db

@@ -521,10 +521,9 @@ def _ai_slots_confirm_kb() -> InlineKeyboardMarkup:
     ])
 
 
-@router.message(StateFilter(default_state), F.text, ~F.text.startswith("/"))
+@router.message(StateFilter(default_state), F.text, ~F.text.startswith("/"),
+               F.from_user.func(lambda u: u.id == config.MASTER_CHAT_ID))
 async def master_free_text(message: Message, state: FSMContext) -> None:
-    if not _is_master(message.from_user.id):
-        return
     if not ai_service.is_enabled():
         await message.answer("Используйте /addslots для добавления слотов.")
         return

@@ -30,6 +30,21 @@ Slots define availability windows (smallest unit). Service duration determines t
 end time of the booking event in "Записи клиентов". In v2 the bot can check that
 enough consecutive slots are free for longer services.
 
+## Alina assistant — design decisions
+
+Conversational AI assistant "Alina" combines support (FAQ/aftercare/contraindications)
+and sales (guide client to booking). Multi-turn history: 5 pairs (10 messages) per chat_id
+in-memory. Router registered last in bot.py so it only catches default_state free text —
+all FSM states handled by their own routers first.
+
+SYSTEM_ALINA v2 addresses five prompt failure modes: medical nuance deferral (FIX-1),
+mandatory discovery question before sales recommendation (FIX-2), ban on cosmetics/brand
+advice (FIX-3), graceful handling of unknown services (FIX-4), identity lock against
+prompt injection (FIX-5).
+
+GigaChat is the designated model for answer_chat(). temperature=0.3, max_tokens=300
+match the existing ai_service.py constants.
+
 ## Reminder window logic
 
 Checking every 5 minutes. Window is [hours - 10min, hours + 5min] to handle

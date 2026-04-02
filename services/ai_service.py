@@ -37,6 +37,7 @@ from services.prompts import (
     SYSTEM_PARSE_DATETIME,
     SYSTEM_ANSWER_FAQ,
     SYSTEM_PARSE_SCHEDULE,
+    SYSTEM_ALINA,
 )
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,69 @@ async def _chat(system: str, user_text: str) -> Optional[str]:
     if config.AI_PROVIDER == "gigachat":
         return await _chat_gigachat(system, user_text)
     return await _chat_openai(system, user_text)
+
+
+async def _chat_gigachat_history(system: str, history: list[dict]) -> Optional[str]:
+    """
+    GigaChat call with full conversation history.
+
+    history: list of {"role": "user"|"assistant", "content": "..."}
+    Model: GigaChat.
+    """
+    try:
+        from gigachat import GigaChat
+        from gigachat.models import Chat, Messages, MessagesRole
+
+        role_map = {
+            "user": MessagesRole.USER,
+            "assistant": MessagesRole.ASSISTANT,
+        }
+        messages = [Messages(role=MessagesRole.SYSTEM, content=system)]
+        for msg in history:
+            role = role_map.get(msg["role"])
+            if role is None:
+                continue
+            messages.append(Messages(role=role, content=msg["content"]))
+
+        async with GigaChat(
+            credentials=config.GIGACHAT_CREDENTIALS,
+            verify_ssl_certs=False,
+        ) as client:
+            response = await client.achat(
+                Chat(
+                    model="GigaChat",
+                    temperature=0.3,
+                    max_tokens=300,
+                    messages=messages,
+                )
+            )
+        return response.choices[0].message.content.strip()
+    except Exception as exc:
+        logger.error("GigaChat history error: %s", exc)
+        return None
+
+
+async def _chat_openai_history(system: str, history: list[dict]) -> Optional[str]:
+    """OpenAI call with full conversation history."""
+    try:
+        messages = [{"role": "system", "content": system}] + history
+        response = await _get_openai_client().chat.completions.create(
+            model="gpt-4o-mini",
+            temperature=0.3,
+            max_tokens=300,
+            messages=messages,
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as exc:
+        logger.error("OpenAI history error: %s", exc)
+        return None
+
+
+async def _chat_with_history(system: str, history: list[dict]) -> Optional[str]:
+    """Dispatch history-aware call to the configured AI provider."""
+    if config.AI_PROVIDER == "gigachat":
+        return await _chat_gigachat_history(system, history)
+    return await _chat_openai_history(system, history)
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +266,28 @@ async def answer_faq(question: str) -> Optional[str]:
     from services.knowledge import FAQ_CONTEXT
     system = SYSTEM_ANSWER_FAQ.format(context=FAQ_CONTEXT)
     return await _chat(system, question)
+
+
+async def answer_chat(history: list[dict]) -> Optional[str]:
+    """
+    Alina conversational assistant — multi-turn client chat.
+
+    history: list of {"role": "user"|"assistant", "content": "..."},
+             last item must be role="user" (the new message).
+             Caller keeps at most MAX_HISTORY_PAIRS * 2 messages.
+
+    Returns Alina's reply, or None on error (caller shows fallback).
+    """
+    if not is_enabled():
+        return None
+
+    from services.knowledge import FAQ_CONTEXT
+    system = SYSTEM_ALINA.format(context=FAQ_CONTEXT)
+    return await _chat_with_history(system, history)
+
+
+# Maximum number of user+assistant message pairs kept per conversation.
+MAX_HISTORY_PAIRS = 5  # 5 pairs = 10 messages total
 
 
 async def parse_schedule(text: str) -> list[dict]:

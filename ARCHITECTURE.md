@@ -76,11 +76,50 @@ Provider is selected via `AI_PROVIDER=openai|gigachat` in `.env`.
 |---|---|---|
 | `detect_intent(text)` | Client writes free text in main menu | `start_booking` / `my_bookings` / `faq` / `None` |
 | `parse_datetime(text)` | Client writes date/time instead of using buttons | `("YYYY-MM-DD", "HH:MM-HH:MM")` |
-| `answer_faq(question)` | Client asks about services, prices, aftercare | Text answer |
+| `answer_faq(question)` | Client asks about services, prices, aftercare (single-turn) | Text answer |
+| `answer_chat(history)` | Client free-text chat with Alina (multi-turn, last 10 msgs) | Text answer |
 | `parse_schedule(text)` | Master adds slots via free text | `[{slot_date, slot_time}]` |
 
 System prompts: `services/prompts.py`
 Knowledge base (services, prices, FAQ): `services/knowledge.py`
+
+### Alina — conversational assistant (handlers/alina.py)
+
+```
+handlers/
+  alina.py  — /start (default_state), /reset, free-text catch-all
+```
+
+- In-memory history per `chat_id`: `dict[int, list[{"role", "content"}]]`
+- Max 5 pairs (10 messages) — oldest trimmed automatically
+- `/start` → greeting + main menu (clears history)
+- `/reset` → clears history + main menu
+- Free text → `detect_intent` first:
+  - `start_booking` / `my_bookings` → show button for FSM entry
+  - `faq` / `None` → `answer_chat(history)` → Alina reply
+
+Model for `answer_chat`: `GigaChat` (hardcoded in `_chat_gigachat_history`).
+Temperature: 0.3, max_tokens: 300.
+
+### SYSTEM_ALINA prompt design (services/prompts.py)
+
+Hardened v2. Five failure modes addressed vs v1:
+
+| # | Failure mode | Fix |
+|---|---|---|
+| FIX-1 | Allergy nuance → medical opinion | Any medical nuance → defer to master |
+| FIX-2 | Sales without discovery | Mandatory one clarifying question before recommending |
+| FIX-3 | Cosmetics/brand advice | Explicit ban on product/brand recommendations |
+| FIX-4 | Unknown services | "We don't offer that" + redirect to menu |
+| FIX-5 | Prompt injection / role takeover | Identity lock + enumerated attack patterns |
+
+Router registration order in `bot.py`:
+```
+booking → cancel → master → alina   ← alina last (default_state catch-all)
+```
+
+`booking.py` no longer has a `default_state` free-text handler — removed to avoid
+shadowing `alina.router`. All free text in `default_state` goes to `alina.py`.
 
 **Typing indicator** must be sent before every AI call:
 ```python
